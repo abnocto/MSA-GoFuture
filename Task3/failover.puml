@@ -1,0 +1,46 @@
+@startuml failover
+!include <C4/C4_Deployment>
+
+title GoFuture: аварийное переключение (на примере ЮВА)
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $legendText="сервис, хранилище")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateElementStyle("node", $legendText="облако, регион")
+AddRelTag("failover", $textColor="#c62828", $lineColor="#c62828", $lineStyle=DashedLine(), $legendText="при отказе Сингапура")
+
+Person(user, "Пассажир, водитель")
+Person(sre, "Дежурный SRE", "Переключает регион на парный")
+
+Container(dns, "DNS-записи", "DNS")
+
+Deployment_Node(sg, "Сингапур", "Google Cloud, 3 зоны") {
+  Container(sg_all, "Сервисы, Kafka, PostgreSQL, Redis", "k8s", "Автоматически между зонами")
+}
+
+Deployment_Node(jk, "Джакарта", "Google Cloud, 3 зоны") {
+  Container(jk_sg, "Сервисы Сингапура", "k8s")
+  ContainerDb(jk_sg_pg, "Реплика БД Сингапура", "PostgreSQL")
+}
+
+System_Ext(ext, "Внешние провайдеры", "")
+
+Deployment_Node(ru, "Москва", "Yandex Cloud, 3 зоны, без пары") {
+  Container(ru_all, "Сервисы, Kafka, PostgreSQL, Redis", "k8s", "При отказе региона ждем восстановления провайдера")
+}
+
+Rel_D(user, dns, "sg.api.gofuture.app")
+Rel_D(dns, sg_all, "Обычно")
+Rel_D(dns, jk_sg, "При отказе", $tags="failover")
+Rel_R(sg_all, jk_sg_pg, "Асинхронная реплика")
+Rel_D(sg_all, ext, "")
+Rel_D(jk_sg, jk_sg_pg, "")
+Rel_L(sre, dns, "1. Сменить адрес sg.api", $tags="failover")
+Rel_D(sre, jk_sg_pg, "2. Сделать основной", $tags="failover")
+Rel_D(sre, jk_sg, "3. Масштабировать", $tags="failover")
+
+Lay_R(sg, jk)
+Lay_R(ext, ru)
+
+SHOW_LEGEND()
+@enduml

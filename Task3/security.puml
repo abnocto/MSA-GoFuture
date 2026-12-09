@@ -1,0 +1,140 @@
+@startuml c2-security
+!include <C4/C4_Container>
+
+title GoFuture: C2 с защитой (любой регион)
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $legendText="без изменений")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($elementName="system", $legendText="группа контейнеров")
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="новое или доработка по защите")
+AddPersonTag("new_person", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="новый пользователь")
+AddRelTag("new_rel", $textColor="#c62828", $lineColor="#c62828", $legendText="новая или измененная связь")
+UpdateContainerBoundaryStyle($type="подсеть", $borderColor="#c62828", $fontColor="#c62828", $legendText="подсеть, доступ между подсетями ограничен (firewall)")
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(manager, "Корпоративный менеджер")
+Person(accountant, "Бухгалтер")
+Person(engineer, "Инженер, SRE", $tags="new_person")
+
+Container(passenger_app, "Приложение пассажира", "iOS, Android, Huawei")
+Container(driver_app, "Приложение водителя", "iOS, Android, Huawei")
+Container(portal, "Корпоративный портал", "React/Vue")
+Container(admin, "Админ-панель", "Web")
+System_Ext(partner_sys, "Системы партнеров", "Локальные такси, банки, e-commerce")
+
+Container(waf, "Балансировщик облака с DDoS-защитой и WAF", "", "Доступен из интернета", $tags="new")
+Container(vpn, "VPN", "Облачный VPN", "", $tags="new")
+
+Container_Boundary(private_net, "Закрытая подсеть: доступна только от балансировщика облака и VPN") {
+  Container(gateway, "API Gateway", "Kong", "Роутинг, проверка токенов, rate limiting по пользователю", $tags="new")
+  Container(iam, "IAM", "Keycloak", "Вход, токены")
+
+  Container(pbff, "Passenger BFF", "Python", "API приложения пассажира, WebSocket")
+  Container(dbff, "Driver BFF", "Python", "API приложения водителя, WebSocket")
+  Container(portal_bff, "Portal BFF", "Python", "API корпоративного портала")
+  Container(admin_bff, "Admin BFF", "Python", "API админки выплат")
+  Container(partner_api, "Partner API", "Python", "Публичный API для партнеров")
+
+  System_Boundary(services, "Доменные сервисы") {
+    Container(booking, "Booking", "Python", "Заказ (поездка), профиль пассажира")
+    Container(corporate, "Corporate", "Python", "Корпоративные договоры, сотрудники, лимиты")
+    Container(pricing, "Pricing", "Python", "ML-модель цены, динамический расчет цены заказа")
+    Container(forecast, "Demand Forecast", "Python", "ML-модели и прогноз спроса по зонам")
+    Container(matching, "DriverMatching", "Python", "Умное распределение водителей по заказам")
+    Container(drv, "Driver", "Python", "Профиль, документы, автомобиль, статус водителя")
+    Container(geo, "Geography", "Python", "Текущие координаты, зоны города, адаптеры внешних карт")
+    Container(fraud, "Fraud", "Python", "ML-модель фрода, оценки риска, блокировки")
+    Container(payments, "Payments", "Python", "Холд, списания, возвраты для заказов")
+    Container(payouts, "Payouts", "Python", "Выплаты и балансы водителей, сверка для бухгалтера")
+    Container(notification, "Notification", "Python", "Шаблоны, токены устройств, отправка уведомлений")
+    Container(partner, "Partner", "Python", "Партнеры, онбординг, настройки подключения")
+  }
+}
+
+Container_Boundary(data_net, "Изолированная подсеть данных: доступна только из закрытой подсети и VPN") {
+  ContainerDb(pg, "PostgreSQL сервисов", "PostgreSQL", "У каждого сервиса своя БД")
+  ContainerDb(redis, "Redis", "Redis", "Координаты, кеши")
+  ContainerQueue(kafka, "Kafka", "Kafka", "Все сервисы публикуют и читают события через Kafka")
+}
+
+Container(secrets, "Облачный менеджер секретов", "", "Секреты, ключи шифрования", $tags="new")
+
+System_Ext(psp, "Яндекс Pay и локальные провайдеры")
+System_Ext(maps, "Яндекс Карты и локальные карты")
+System_Ext(push, "FCM, APNs, Huawei Push Kit")
+System_Ext(bank, "API банков")
+
+Rel_D(passenger, passenger_app, "Заказывает поездку")
+Rel_D(driver, driver_app, "Работает на линии")
+Rel_D(manager, portal, "Поездки и счета компании")
+Rel_D(accountant, admin, "Выплаты")
+Rel_D(engineer, vpn, "kubectl, консоли БД", $tags="new_rel")
+
+Rel_D(passenger_app, waf, "", "HTTPS, WebSocket", $tags="new_rel")
+Rel_D(driver_app, waf, "", "HTTPS, WebSocket", $tags="new_rel")
+Rel_D(portal, waf, "", "HTTPS", $tags="new_rel")
+Rel_D(partner_sys, waf, "", "HTTPS", $tags="new_rel")
+Rel_D(admin, vpn, "", "HTTPS", $tags="new_rel")
+Rel_D(waf, gateway, "", $tags="new_rel")
+Rel_D(vpn, gateway, "Админка", $tags="new_rel")
+Rel_D(vpn, iam, "Вход инженеров", $tags="new_rel")
+Rel(vpn, private_net, "kubectl", $tags="new_rel")
+Rel_L(gateway, iam, "Вход, ключи токенов")
+
+Rel_D(gateway, pbff, "")
+Rel_D(gateway, dbff, "")
+Rel_D(gateway, portal_bff, "")
+Rel_D(gateway, admin_bff, "")
+Rel_D(gateway, partner_api, "")
+
+Rel_D(pbff, booking, "Заказ (поездка)")
+Rel_D(pbff, pricing, "Цена")
+Rel_D(pbff, geo, "Поиск адреса, координаты водителя")
+Rel_D(portal_bff, corporate, "Сотрудники, лимиты")
+Rel_D(portal_bff, booking, "Поездки сотрудников")
+Rel_D(dbff, matching, "Ответ на предложение принять заказ")
+Rel_D(dbff, booking, "Заказ (поездка)")
+Rel_D(dbff, drv, "На линии")
+Rel_D(dbff, geo, "Координаты")
+Rel_D(admin_bff, payouts, "Выплаты, сверка")
+Rel_D(partner_api, partner, "Подключение")
+Rel_D(partner_api, booking, "Заказы партнеров")
+
+Lay_R(pricing, forecast)
+Rel_D(pricing, geo, "Маршрут")
+Rel_D(matching, geo, "Ближайшие водители")
+Rel_D(booking, fraud, "Проверка заказа")
+Rel_D(payments, fraud, "Проверка платежа")
+
+Rel_D(payments, psp, "")
+Rel_D(payouts, bank, "")
+Rel_D(geo, maps, "")
+Rel_D(notification, push, "")
+
+Rel_D(services, data_net, "Все сервисы")
+Lay_D(fraud, pg)
+Lay_D(geo, redis)
+Lay_D(payments, kafka)
+Rel_R(pg, secrets, "Ключ шифрования", $tags="new_rel")
+
+Lay_R(passenger, driver)
+Lay_R(driver, manager)
+Lay_R(manager, accountant)
+Lay_R(accountant, engineer)
+Lay_R(passenger_app, driver_app)
+Lay_R(driver_app, portal)
+Lay_R(portal, admin)
+Lay_R(admin, partner_sys)
+Lay_R(waf, vpn)
+Lay_R(pbff, dbff)
+Lay_R(dbff, portal_bff)
+Lay_R(portal_bff, admin_bff)
+Lay_R(admin_bff, partner_api)
+Lay_D(matching, geo)
+Lay_R(pg, redis)
+Lay_R(redis, kafka)
+
+SHOW_LEGEND()
+@enduml
