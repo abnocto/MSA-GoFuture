@@ -1,0 +1,70 @@
+@startuml c2-monitoring
+!include <C4/C4_Container>
+
+title GoFuture: C2 мониторинга (один регион и общая Grafana)
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $bgColor="#2e7d32", $borderColor="#1b5e20", $legendText="новое")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($elementName="system", $legendText="группа контейнеров")
+AddElementTag("changed", $bgColor="#ef6c00", $borderColor="#b53d00", $fontColor="#ffffff", $legendText="уже есть сейчас, но требует доработки")
+
+System_Boundary(region, "Регион (в каждом одинаково)") {
+  Container(apps, "API Gateway, BFF, доменные сервисы", "Python, OpenTelemetry SDK", "Метрики, логи, трейсы")
+  ContainerQueue(kafka, "Kafka", "Kafka", "События, команды, DLQ")
+  Container(debezium, "Debezium", "Kafka Connect", "Публикация outbox")
+  ContainerDb(stores, "PostgreSQL и Redis сервисов", "PostgreSQL, Redis", "Данные сервисов")
+  Container(flink, "Flink", "Flink", "Расчет спроса, выявление фрода")
+
+  Container(otel, "OTel Collector", "OpenTelemetry", "Сбор трейсов")
+  Container(loki, "Loki", "Loki", "Логи региона", $tags="changed")
+  Container(kafka_exp, "Kafka Exporter", "", "Лаг, реплики партиций")
+  Container(debezium_exp, "JMX Exporter", "Prometheus JMX", "Лаг Debezium")
+  Container(db_exp, "PostgreSQL Exporter, Redis Exporter", "", "Соединения, реплики, память", $tags="changed")
+
+  Container(jaeger, "Jaeger", "Jaeger", "Трейсы")
+  Container(prometheus, "Prometheus", "Prometheus", "Метрики, правила алертов", $tags="changed")
+  Container(alertmanager, "Alertmanager", "Alertmanager", "critical - звонок, warning - чат", $tags="changed")
+}
+
+Container(grafana, "Grafana", "Grafana", "Дашборды всех регионов", $tags="changed")
+System_Ext(phone, "Звонки и чаты команд")
+Person(oncall, "Дежурный команды")
+Person(sre, "SRE")
+
+Rel_D(apps, otel, "Трейсы", "OTLP")
+Rel_D(apps, loki, "Логи", "Loki API")
+Rel_D(otel, jaeger, "")
+Rel_U(kafka_exp, kafka, "")
+Rel_U(debezium_exp, debezium, "")
+Rel_U(db_exp, stores, "")
+Rel_U(prometheus, kafka_exp, "")
+Rel_U(prometheus, debezium_exp, "")
+Rel_U(prometheus, db_exp, "")
+Rel_U(prometheus, apps, "Метрики", "/metrics")
+Rel_U(prometheus, flink, "Лаг, backpressure")
+Rel_R(prometheus, alertmanager, "Алерты")
+Rel_D(alertmanager, phone, "")
+Rel_D(phone, oncall, "Сервисы, сага, платежи")
+Rel_D(phone, sre, "Инфраструктура")
+
+Rel_U(grafana, jaeger, "Трейсы")
+Rel_U(grafana, prometheus, "Метрики", "PromQL")
+Rel_U(grafana, loki, "Логи")
+Rel_U(oncall, grafana, "Поиск причины")
+Rel_U(sre, grafana, "")
+
+Lay_R(apps, kafka)
+Lay_R(kafka, debezium)
+Lay_R(debezium, stores)
+Lay_R(stores, flink)
+Lay_R(otel, loki)
+Lay_R(loki, kafka_exp)
+Lay_R(kafka_exp, debezium_exp)
+Lay_R(debezium_exp, db_exp)
+Lay_R(jaeger, prometheus)
+Lay_R(prometheus, alertmanager)
+Lay_R(oncall, sre)
+
+SHOW_LEGEND()
+@enduml

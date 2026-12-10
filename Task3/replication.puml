@@ -1,0 +1,48 @@
+@startuml replication
+!include <C4/C4_Deployment>
+
+title GoFuture: репликация (на примере ЮВА)
+
+UpdateElementStyle("container", $legendText="сервис, хранилище")
+UpdateElementStyle("node", $legendText="облако, регион, зона")
+AddElementTag("nocopy", $bgColor="#9e9e9e", $borderColor="#757575", $fontColor="#ffffff", $legendText="не копируется в парный регион")
+
+Deployment_Node(sg, "Сингапур", "Google Cloud, кластер k8s (3 зоны)") {
+  Deployment_Node(sg_a, "Зона A") {
+    ContainerDb(sg_pg, "БД: основная", "PostgreSQL")
+    ContainerQueue(sg_kafka, "Kafka: брокер", "Kafka")
+    ContainerDb(sg_redis, "Redis: основной", "Redis", "Кеши", $tags="nocopy")
+  }
+  Deployment_Node(sg_b, "Зона B") {
+    ContainerDb(sg_pg_b, "БД: реплика", "PostgreSQL")
+    ContainerQueue(sg_kafka_b, "Kafka: брокер", "Kafka")
+    ContainerDb(sg_redis_b, "Redis: реплика", "Redis", $tags="nocopy")
+  }
+  Deployment_Node(sg_c, "Зона C") {
+    ContainerDb(sg_pg_c, "БД: реплика", "PostgreSQL")
+    ContainerQueue(sg_kafka_c, "Kafka: брокер", "Kafka")
+    ContainerDb(sg_redis_c, "Redis: реплика", "Redis", $tags="nocopy")
+  }
+}
+
+Deployment_Node(jk, "Джакарта", "Google Cloud, кластер k8s (3 зоны)") {
+  ContainerDb(jk_pg, "Реплика БД Сингапура", "PostgreSQL", "При отказе Сингапура становится основной")
+  ContainerQueue(jk_kafka, "Топики Сингапура", "Kafka, MirrorMaker")
+}
+
+Rel_D(sg_a, sg_b, "Репликация внутри кластера")
+Rel_D(sg_a, sg_c, "Репликация внутри кластера")
+Rel_R(sg_pg, jk_pg, "Асинхронная реплика между кластерами")
+Rel_R(sg_kafka, jk_kafka, "Копирование через MirrorMaker")
+
+Lay_R(sg_redis, sg_pg)
+Lay_R(sg_pg, sg_kafka)
+Lay_R(sg_redis_b, sg_pg_b)
+Lay_R(sg_pg_b, sg_kafka_b)
+Lay_R(sg_redis_c, sg_pg_c)
+Lay_R(sg_pg_c, sg_kafka_c)
+Lay_R(sg_b, sg_c)
+Lay_D(jk_pg, jk_kafka)
+
+SHOW_LEGEND()
+@enduml

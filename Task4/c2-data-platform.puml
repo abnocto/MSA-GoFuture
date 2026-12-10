@@ -1,0 +1,67 @@
+@startuml c2-data-platform
+!include <C4/C4_Container>
+
+title GoFuture: C2 платформы данных для ML и BI
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $bgColor="#2e7d32", $borderColor="#1b5e20", $legendText="сервисы и Kafka")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($elementName="system", $legendText="группа контейнеров")
+AddElementTag("changed", $bgColor="#ef6c00", $borderColor="#b53d00", $fontColor="#ffffff", $legendText="уже есть, но требует доработки")
+AddElementTag("data", $bgColor="#1565c0", $borderColor="#0d47a1", $fontColor="#ffffff", $legendText="новое для платформы данных")
+AddElementTag("stream", $bgColor="#6a1b9a", $borderColor="#4a148c", $fontColor="#ffffff", $legendText="Flink-задачи")
+AddRelTag("ml", $lineColor="#c62828", $textColor="#c62828", $legendText="путь ML модели")
+HIDE_STEREOTYPE()
+
+System_Boundary(region, "Регион (копия в каждом регионе, перс. данные не покидают регион)") {
+  Container(services, "Доменные сервисы", "Python, PostgreSQL", "Booking, Payments, DriverMatching, итд")
+  ContainerQueue(kafka, "Kafka", "Kafka, Schema Registry", "Доменные события")
+  Container(flink, "Flink", "Flink", "Подготовка в реальном времени данных для применения ML-моделей", $tags="stream")
+  Container(models, "Demand Forecast, Pricing, Fraud", "Python", "Применение ML-моделей в реальном времени")
+  Container(connect, "Kafka Connect", "S3 Sink", "Пишет доменные события в Data Lake", $tags="data")
+  ContainerDb(raw, "Data Lake (сырые данные)", "Промежуточное хранилище, S3, Parquet", "Доменные события", $tags="data")
+  ContainerDb(clean, "Data Lake (очищенные данные)", "Data Lake, S3, Parquet", "Очищенные данные для BI и обучения ML-моделей", $tags="data")
+  Container(airflow, "Airflow", "Airflow, Kubernetes-исполнитель", "DAG: Очистка данных, подготовка данных для BI, обучение ML-моделей", $tags="data")
+  Container(spark, "Spark", "PySpark, поды на отдельных узлах", "Очистка данных, подготовка данных для BI, выборка для обучения ML-моделей", $tags="data")
+  System_Boundary(ml, "ML-платформа региона") {
+    Container(training, "Обучение", "Python, поды", "Обучает и тестирует модель", $tags="data")
+    ContainerDb(mlflow, "Реестр моделей", "MLflow, S3", "Версии моделей региона", $tags="data")
+  }
+  Container(alerts, "Alertmanager", "Prometheus, Alertmanager", "Алерты", $tags="changed")
+}
+
+System_Boundary(center, "Центр (общий для регионов)") {
+  ContainerDb(clickhouse, "ClickHouse", "ClickHouse", "Данные для BI", $tags="changed")
+  Container(datalens, "DataLens", "DataLens", "Дашборды и витрины", $tags="changed")
+}
+
+Container(partner_api, "Partner API", "Python", "Отдает статистику предназначенную только для партнера")
+
+Person(managers, "Руководство, менеджеры, Analytics, Fraud")
+System_Ext(partner_sys, "Системы партнеров")
+
+Rel_D(services, kafka, "Доменные события", "outbox, Debezium")
+BiRel_D(kafka, flink, "Доменные события")
+BiRel_R(kafka, models, "Доменные события")
+Rel_D(kafka, connect, "Доменные события")
+Rel_D(connect, raw, "Запись")
+Rel_D(models, mlflow, "Загрузка при старте сервиса", $tags="ml")
+Rel_U(training, mlflow, "Новая версия ML-модели", $tags="ml")
+Rel_D(airflow, spark, "Запуск подов")
+Rel_L(airflow, training, "Запуск подов")
+Rel_U(airflow, alerts, "Алерты")
+Rel_U(spark, raw, "Читает час")
+BiRel_R(spark, clean, "Пишет и читает")
+Rel_U(training, clean, "Читает выборку", $tags="ml")
+Rel_D(spark, clickhouse, "Данные для BI")
+Rel_U(datalens, clickhouse, "SQL")
+Rel_U(partner_api, clickhouse, "Данные партнера")
+Rel_U(managers, datalens, "Отчеты")
+Rel_U(partner_sys, partner_api, "Статистика", "HTTPS через API Gateway, ключ")
+
+Lay_R(raw, airflow)
+Lay_D(mlflow, training)
+Lay_R(managers, partner_sys)
+
+SHOW_LEGEND()
+@enduml

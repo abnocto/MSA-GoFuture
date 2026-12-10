@@ -1,0 +1,113 @@
+@startuml c2-migration
+!include <C4/C4_Container>
+
+title GoFuture: C2 на время миграции (конец этапа 3, месяц 7)
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $bgColor="#2e7d32", $borderColor="#1b5e20", $legendText="новое")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($elementName="system", $legendText="группа контейнеров")
+AddElementTag("changed", $bgColor="#ef6c00", $borderColor="#b53d00", $fontColor="#ffffff", $legendText="уже есть сейчас, но требует доработки")
+AddElementTag("temp", $bgColor="#ffe0b2", $fontColor="#3e2723", $borderColor="#6d4c41", $borderStyle=DashedLine(), $legendText="только на время миграции")
+AddRelTag("temp", $lineColor="#6d4c41", $textColor="#6d4c41", $lineStyle=DashedLine(), $legendText="только на время миграции")
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(manager, "Корпоративный менеджер")
+Person(accountant, "Бухгалтер")
+
+Container(passenger_app, "Приложение пассажира", "iOS, Android, Huawei", $tags="changed")
+Container(driver_app, "Приложение водителя", "iOS, Android, Huawei", $tags="changed")
+Container(portal, "Корпоративный портал", "React/Vue", $tags="changed")
+Container(admin, "Админ-панель", "Django Admin", $tags="temp")
+
+Container(gateway, "API Gateway", "Kong", "Роутинг. Проверка токенов (IAM).")
+Container(iam, "IAM", "Keycloak", "Вход, токены")
+
+Container(pbff, "Passenger BFF", "Python", "API приложения пассажира, WebSocket")
+Container(dbff, "Driver BFF", "Python", "API приложения водителя, WebSocket")
+Container(portal_bff, "Portal BFF", "Python", "API корпоративного портала")
+
+System_Boundary(services, "Вынесенные сервисы, у каждого своя БД") {
+  Container(booking, "Booking", "Python, PostgreSQL", "Заказ (поездка), профиль пассажира")
+  Container(corporate, "Corporate", "Python, PostgreSQL", "Корпоративные договоры, сотрудники, лимиты")
+  Container(pricing, "Pricing", "Python, PostgreSQL, Redis", "ML-модель цены, динамический расчет цены заказа")
+  Container(forecast, "Demand Forecast", "Python", "ML-модели и прогноз спроса по зонам")
+  Container(matching, "DriverMatching", "Python, PostgreSQL, Redis", "Умное распределение водителей по заказам")
+  Container(drv, "Driver", "Python, PostgreSQL", "Профиль, документы, автомобиль, статус водителя")
+  Container(geo, "Geography", "Python, Redis, PostGIS", "Текущие координаты, зоны города, адаптеры внешних карт")
+  Container(fraud, "Fraud", "Python, PostgreSQL", "ML-модель фрода, оценки риска, блокировки")
+  Container(notification, "Notification", "Python, PostgreSQL", "Шаблоны, токены устройств, отправка уведомлений")
+  ContainerQueue(kafka, "Kafka", "Kafka", "Все сервисы публикуют и читают события через Kafka")
+}
+
+System_Boundary(legacy, "Компоненты монолита") {
+  Container(monolith, "Монолит", "Django, Celery", "Платежи, выплаты, админ панель", $tags="temp")
+  ContainerDb(monolith_db, "БД монолита", "PostgreSQL", "Общая БД", $tags="temp")
+  Container(acl, "ACL", "Python, Debezium", "Изменения в БД монолита -> события, события сервисов -> запись в БД монолита", $tags="temp")
+}
+
+System_Ext(psp, "Яндекс Pay")
+System_Ext(maps, "Яндекс Карты")
+System_Ext(push, "FCM, APNs, Huawei Push Kit")
+System_Ext(bank, "API банка")
+
+Rel_D(passenger, passenger_app, "Заказывает поездку")
+Rel_D(driver, driver_app, "Работает на линии")
+Rel_D(manager, portal, "Поездки и счета компании")
+Rel_D(accountant, admin, "Выплаты")
+
+Rel_D(passenger_app, gateway, "", "HTTPS, WebSocket")
+Rel_D(driver_app, gateway, "", "HTTPS, WebSocket")
+Rel_D(portal, gateway, "", "HTTPS")
+Rel_D(admin, gateway, "", "HTTPS")
+Rel_R(gateway, iam, "Вход, ключи токенов")
+
+Rel_D(gateway, pbff, "")
+Rel_D(gateway, dbff, "")
+Rel_D(gateway, portal_bff, "")
+Rel_R(gateway, monolith, "Платежи, выплаты, старые токены", $tags="temp")
+
+Rel_D(pbff, booking, "Заказ (поездка)")
+Rel_D(pbff, pricing, "Цена")
+Rel_D(pbff, geo, "Поиск адреса, координаты водителя")
+Rel_D(portal_bff, corporate, "Сотрудники, лимиты")
+Rel_D(portal_bff, booking, "Поездки сотрудников")
+Rel_D(dbff, matching, "Ответ на предложение принять заказ")
+Rel_D(dbff, booking, "Заказ (поездка)")
+Rel_D(dbff, drv, "На линии")
+Rel_D(dbff, geo, "Координаты")
+
+Lay_R(pricing, forecast)
+Rel_D(pricing, geo, "Маршрут")
+Rel_D(matching, geo, "Ближайшие водители")
+Rel_D(booking, fraud, "Проверка заказа")
+
+Rel_D(monolith, monolith_db, "")
+Rel_U(acl, monolith_db, "Изменения таблиц", "CDC", $tags="temp")
+Rel_U(acl, monolith_db, "Запись событий сервисов", $tags="temp")
+Rel_R(acl, fraud, "Проверка платежа", $tags="temp")
+BiRel_R(acl, kafka, "События", $tags="temp")
+
+Rel_D(monolith, psp, "")
+Rel_D(monolith, bank, "")
+Rel_D(geo, maps, "")
+Rel_D(notification, push, "")
+
+Lay_R(passenger, driver)
+Lay_R(driver, manager)
+Lay_R(manager, accountant)
+Lay_R(passenger_app, driver_app)
+Lay_R(driver_app, portal)
+Lay_R(portal, admin)
+Lay_R(pbff, dbff)
+Lay_R(dbff, portal_bff)
+Lay_D(monolith, acl)
+Lay_D(matching, geo)
+Lay_R(drv, corporate)
+Lay_D(monolith_db, psp)
+Lay_R(psp, bank)
+Lay_D(geo, maps)
+
+SHOW_LEGEND()
+@enduml

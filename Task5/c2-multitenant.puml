@@ -1,0 +1,81 @@
+@startuml c2-multitenant
+!include <C4/C4_Container>
+
+title GoFuture: C2 мультитенантной платформы (один регион)
+
+UpdateElementStyle("person", $legendText="пользователь")
+UpdateElementStyle("container", $legendText="без изменений")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($elementName="system", $legendText="группа контейнеров")
+AddElementTag("new", $bgColor="#2e7d32", $borderColor="#1b5e20", $fontColor="#ffffff", $legendText="новое")
+AddElementTag("changed", $bgColor="#ef6c00", $borderColor="#b53d00", $fontColor="#ffffff", $legendText="дорабатываем для партнеров")
+
+Person(partner_admin, "Администратор партнера")
+Person(manager, "Менеджер по партнерам")
+Person(driver, "Водитель перевозчика")
+System_Ext(customer_sys, "Приложение партнера-заказчика")
+System_Ext(idp, "IdP партнера")
+
+Container(portal, "Портал партнера", "Web", $tags="new")
+Container(admin, "Админ-панель", "Web", $tags="changed")
+Container(driver_app, "Приложение водителя", "iOS, Android, Huawei", $tags="changed")
+
+Container(gateway, "API Gateway", "Kong", "Проверка токена и роли", $tags="changed")
+Container(iam, "IAM", "Keycloak", "Realm b2c, b2b, internal", $tags="changed")
+
+Container(partner_api, "Partner API", "Python", $tags="changed")
+Container(admin_bff, "Admin BFF", "Python", $tags="changed")
+Container(dbff, "Driver BFF", "Python")
+
+Container(partner, "Partner", "Python, PostgreSQL", "Онбординг (сага), настройки партнеров", $tags="changed")
+
+System_Boundary(services, "Доменные сервисы: ид партнера в данных и событиях, RLS") {
+  Container(booking, "Booking", "Python, PostgreSQL", "order_tenant_id, carrier_tenant_id", $tags="changed")
+  Container(drv, "Driver", "Python, PostgreSQL", "carrier_tenant_id", $tags="changed")
+  Container(notification, "Notification", "Python, PostgreSQL", $tags="changed")
+  ContainerQueue(kafka, "Kafka", "Kafka", "Настройки партнеров", $tags="changed")
+}
+
+System_Boundary(monitoring, "Мониторинг: ид партнера в метриках, логах, трейсах") {
+  Container(prometheus, "Prometheus, Alertmanager", "Prometheus", $tags="changed")
+  Container(logs, "Loki, Jaeger", "OpenTelemetry", $tags="changed")
+  Container(grafana, "Grafana", "Grafana", "Дашборд Партнер", $tags="changed")
+}
+
+Rel_D(partner_admin, portal, "1. Заявка\n4. Настройка: SSO, кастомизации, ключ API")
+Rel_D(manager, admin, "2. Одобрение заявки")
+Rel_D(portal, gateway, "1, 4")
+Rel_D(admin, gateway, "2")
+Rel_D(gateway, partner, "1, 4")
+Rel_D(gateway, partner_api, "Пассажир")
+Rel_D(gateway, admin_bff, "2")
+Rel_D(admin_bff, partner, "2")
+Rel_U(partner, iam, "3. Учетная запись администратора\n4")
+Rel_D(partner, notification, "3. Приглашение")
+Rel_D(partner, kafka, "3, 4")
+
+Rel_D(customer_sys, gateway, "Пассажир партнера-заказчика:\nключ API -> токен, заказы")
+Rel_D(partner_api, booking, "Пассажир")
+Rel_R(gateway, iam, "Вход, токены")
+Rel_R(iam, idp, "SSO")
+
+Rel_D(driver, driver_app, "Регистрация с кодом")
+Rel_D(driver_app, gateway, "Водитель партнера-перевозчика")
+Rel_D(gateway, dbff, "Водитель")
+Rel_D(dbff, drv, "Водитель")
+Rel_U(drv, iam, "Ид перевозчика")
+
+Rel_D(services, prometheus, "Метрики")
+Rel_D(services, logs, "Логи, трейсы")
+Rel_R(prometheus, grafana, "")
+Rel_L(logs, grafana, "")
+
+Lay_R(partner_admin, manager)
+Lay_R(manager, driver)
+Lay_R(portal, admin)
+Lay_R(admin, driver_app)
+Lay_R(booking, drv)
+Lay_R(drv, notification)
+
+SHOW_LEGEND()
+@enduml

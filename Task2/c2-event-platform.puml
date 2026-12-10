@@ -1,0 +1,123 @@
+@startuml c2-event-platform
+!include <C4/C4_Container>
+
+title GoFuture: C2 событийной платформы (один регион)
+
+UpdateElementStyle("container", $bgColor="#2e7d32", $borderColor="#1b5e20")
+AddElementTag("changed", $bgColor="#ef6c00", $borderColor="#b53d00", $fontColor="#ffffff")
+AddElementTag("platform", $bgColor="#1565c0", $borderColor="#0d47a1", $fontColor="#ffffff")
+AddElementTag("stream", $bgColor="#6a1b9a", $borderColor="#4a148c", $fontColor="#ffffff")
+AddRelTag("saga", $lineColor="#c62828", $textColor="#c62828")
+HIDE_STEREOTYPE()
+skinparam legendFontColor #000000
+skinparam legendBackgroundColor #ffffff
+skinparam legendBorderColor #999999
+
+Container(passenger_app, "Приложение пассажира", "iOS, Android, Huawei", $tags="changed")
+Container(driver_app, "Приложение водителя", "iOS, Android, Huawei", $tags="changed")
+Container(pbff, "Passenger BFF", "Python", "Статусы заказа")
+Container(dbff, "Driver BFF", "Python", "Предложения заказов")
+
+  Container(booking, "Booking", "Python, PostgreSQL", "Заказ, оркестратор саги")
+  Container(payments, "Payments", "Python, PostgreSQL", "Холд, списание, возврат")
+  Container(corporate, "Corporate", "Python, PostgreSQL", "Лимиты компаний")
+  Container(matching, "DriverMatching", "Python, PostgreSQL, Redis", "Подбор водителя")
+  Container(drv, "Driver", "Python, PostgreSQL", "Статус водителя")
+  Container(geo, "Geography", "Python, Redis, PostGIS", "Координаты")
+  Container(fraud, "Fraud", "Python, PostgreSQL", "ML-модель фрода, блокировки")
+  Container(forecast, "Demand Forecast", "Python", "ML-прогноз спроса")
+  Container(pricing, "Pricing", "Python, PostgreSQL, Redis", "ML-модель цены")
+  Container(notification, "Notification", "Python, PostgreSQL", "Push и чеки")
+  Container(payouts, "Payouts", "Python, PostgreSQL", "Начисления водителям")
+
+System_Boundary(flink, "Flink") {
+  Container(job_demand, "Расчет спроса", "Flink", "Спрос и предложение по зонам", $tags="stream")
+  Container(job_fraud, "Выявление фрода", "Flink", "Признаки фрода, отсев подозрительного", $tags="stream")
+}
+
+System_Boundary(platform, "Платформа событий региона") {
+  Container(debezium, "Debezium", "Kafka Connect", "Outbox -> Kafka", $tags="platform")
+  ContainerQueue(kafka, "Kafka", "Kafka", "Все доменные события идут через Kafka", $tags="platform")
+  Container(registry, "Schema Registry", "", "Схемы событий", $tags="platform")
+}
+
+Rel_U(pbff, passenger_app, "Статус заказа", "WebSocket")
+Rel_U(dbff, driver_app, "Предложение, отмена", "WebSocket")
+
+BiRel_L(booking, payments, "7-12, 25-28", $tags="saga")
+BiRel_R(booking, matching, "14, 15, 29, 30", $tags="saga")
+BiRel_D(booking, corporate, "5, 23, 24, 31, 32", $tags="saga")
+
+Rel_U(booking, pbff, "2-6")
+Rel_U(matching, dbff, "13, 14, 16")
+Rel_D(booking, drv, "2, 5, 6")
+Rel_D(booking, notification, "2-6")
+Rel_D(booking, payouts, "5")
+Rel(booking, job_demand, "1")
+Rel(booking, job_fraud, "5")
+Rel_D(payments, notification, "10-12")
+Rel(payments, job_fraud, "8")
+Rel_U(drv, matching, "17")
+Rel(drv, job_demand, "17")
+Rel_R(geo, job_demand, "18")
+Rel(geo, job_fraud, "18")
+Rel_R(job_demand, forecast, "19")
+Rel(job_demand, pricing, "19")
+Rel_U(job_demand, matching, "19")
+Rel_D(forecast, pricing, "20")
+Rel_U(forecast, matching, "20")
+Rel_U(job_fraud, fraud, "21")
+Rel_D(fraud, booking, "22")
+Rel_D(fraud, matching, "22")
+
+Rel_R(debezium, kafka, "outbox")
+Rel_R(kafka, registry, "Схемы")
+
+Lay_R(passenger_app, driver_app)
+Lay_R(pbff, dbff)
+Lay_D(job_demand, job_fraud)
+Lay_D(debezium, passenger_app)
+
+legend right
+<b>События</b>
+|= № |= Событие |= Публикует |
+| 1 | BookingCreated | Booking |
+| 2 | BookingConfirmed | Booking |
+| 3 | DriverArrived | Booking |
+| 4 | TripStarted | Booking |
+| 5 | TripCompleted | Booking |
+| 6 | BookingCancelled | Booking |
+| 7 | PaymentAuthorized | Payments |
+| 8 | PaymentAuthorizationFailed | Payments |
+| 9 | PaymentReleased | Payments |
+| 10 | PaymentCaptured | Payments |
+| 11 | PaymentCaptureFailed | Payments |
+| 12 | PaymentRefunded | Payments |
+| 13 | DriverOfferSent | DriverMatching |
+| 14 | DriverAssigned | DriverMatching |
+| 15 | DriverNotFound | DriverMatching |
+| 16 | DriverReleased | DriverMatching |
+| 17 | DriverStatusChanged | Driver |
+| 18 | DriverLocationUpdated | Geography |
+| 19 | DemandStatsUpdated | Flink (расчет спроса) |
+| 20 | DemandForecasted | Demand Forecast |
+| 21 | FraudSuspected | Flink (выявление фрода) |
+| 22 | AccountBlocked | Fraud |
+| 23 | CompanyLimitReserved | Corporate |
+| 24 | CompanyLimitReservationFailed | Corporate |
+<b>Команды саги (отправляет Booking)</b>
+|= № |= Команда |= Получает |
+| 25 | AUTHORIZE_PAYMENT | Payments |
+| 26 | RELEASE_PAYMENT | Payments |
+| 27 | CAPTURE_PAYMENT | Payments |
+| 28 | REFUND_PAYMENT | Payments |
+| 29 | ASSIGN_DRIVER | DriverMatching |
+| 30 | RELEASE_DRIVER | DriverMatching |
+| 31 | RESERVE_COMPANY_LIMIT | Corporate |
+| 32 | RELEASE_COMPANY_LIMIT | Corporate |
+<b>Цвета</b>
+<back:#2e7d32><color:#ffffff> сервис </color></back>  <back:#ef6c00><color:#ffffff> уже есть сейчас, но требует доработки </color></back>
+<back:#6a1b9a><color:#ffffff> Flink-задача </color></back>  <back:#1565c0><color:#ffffff> платформа событий </color></back>  <color:#c62828>красные стрелки - сага</color>
+endlegend
+
+@enduml

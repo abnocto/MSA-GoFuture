@@ -1,0 +1,48 @@
+@startuml routing
+!include <C4/C4_Deployment>
+
+title GoFuture: геомаршрутизация (на примере пассажира)
+
+UpdateElementStyle("person", $legendText="пассажир")
+UpdateElementStyle("container", $legendText="сервис, приложение")
+UpdateElementStyle("node", $legendText="облако, регион")
+AddRelTag("failover", $textColor="#c62828", $lineColor="#c62828", $lineStyle=DashedLine(), $legendText="при отказе региона SRE переключает регион на парный")
+
+Person(user, "Пассажир")
+
+Container(app, "Приложение", "iOS, Android, Huawei", "Регион записан в профиле пассажира")
+Container(dns, "DNS-записи", "DNS")
+
+Deployment_Node(ru, "Москва", "Yandex Cloud") {
+  Container(ru_gw, "ru.api.gofuture.app", "API Gateway")
+}
+Deployment_Node(sg, "Сингапур", "Google Cloud") {
+  Container(sg_gw, "sg.api.gofuture.app", "API Gateway")
+}
+Deployment_Node(jk, "Джакарта", "Google Cloud") {
+  Container(jk_gw, "id.api.gofuture.app", "API Gateway")
+}
+Deployment_Node(sp, "Сан-Паулу", "Google Cloud") {
+  Container(sp_gw, "br.api.gofuture.app", "API Gateway")
+}
+Deployment_Node(sc, "Сантьяго", "Google Cloud") {
+  Container(sc_gw, "cl.api.gofuture.app", "API Gateway")
+}
+
+Rel_D(user, app, "Номер телефона с кодом страны")
+Rel_D(app, dns, "Домен своего региона")
+Rel_D(dns, ru_gw, "ru.api")
+Rel_D(dns, sg_gw, "sg.api")
+Rel_D(dns, jk_gw, "id.api")
+Rel_D(dns, sp_gw, "br.api")
+Rel_D(dns, sc_gw, "cl.api")
+Rel(dns, jk_gw, "sg.api", $tags="failover")
+Rel(dns, sc_gw, "br.api", $tags="failover")
+
+Lay_R(ru, sg)
+Lay_R(sg, jk)
+Lay_R(jk, sp)
+Lay_R(sp, sc)
+
+SHOW_LEGEND()
+@enduml
